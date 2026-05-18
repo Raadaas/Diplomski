@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anomaly Detection Orchestrator</title>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --surface2: #21262d;
+  --border: #30363d; --text: #c9d1d9; --muted: #8b949e;
+  --accent: #58a6ff; --accent-h: #79c0ff;
+  --green: #3fb950; --yellow: #e3b341; --red: #f85149; --purple: #bc8cff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,'Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+/* ── Header ── */
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 28px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+header svg{flex-shrink:0}
+header h1{font-size:17px;font-weight:600}
+header .badge{font-size:11px;color:var(--muted);background:var(--surface2);padding:2px 9px;border-radius:12px;border:1px solid var(--border)}
+.back-btn{margin-left:auto;display:none;background:none;border:1px solid var(--border);color:var(--muted);padding:4px 14px;border-radius:6px;font-size:12px;cursor:pointer;transition:.15s}
+.back-btn:hover{border-color:var(--accent);color:var(--accent)}
+/* ── Landing ── */
+#landing{flex:1;display:flex;align-items:center;justify-content:center;padding:40px 20px}
+.landing-inner{display:flex;flex-direction:column;align-items:center;gap:32px;text-align:center}
+.landing-hint{font-size:15px;color:var(--muted);font-weight:500}
+.choice-cards{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}
+.choice-card{background:var(--surface);border:2px solid var(--border);border-radius:16px;padding:40px 36px;display:flex;flex-direction:column;align-items:center;gap:14px;cursor:pointer;transition:.2s;min-width:210px;max-width:240px}
+.choice-card:hover{border-color:var(--accent);background:rgba(88,166,255,.06);transform:translateY(-4px);box-shadow:0 8px 32px rgba(88,166,255,.12)}
+.cc-icon{font-size:52px;line-height:1}
+.cc-title{font-size:17px;font-weight:700;color:var(--text)}
+.cc-desc{font-size:12px;color:var(--muted);line-height:1.6}
+/* ── Layout ── */
+.main{display:grid;grid-template-columns:370px 1fr;flex:1;overflow:hidden;display:none}
+.sidebar{background:var(--surface);border-right:1px solid var(--border);padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+.content{padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+/* ── Drop zone ── */
+.drop-zone{border:2px dashed var(--border);border-radius:10px;padding:36px 20px;text-align:center;cursor:pointer;transition:.2s}
+.drop-zone:hover,.drop-zone.over{border-color:var(--accent);background:rgba(88,166,255,.06)}
+.drop-zone input{display:none}
+.drop-zone .dz-icon{font-size:36px;margin-bottom:10px}
+.drop-zone h3{font-size:14px;margin-bottom:5px}
+.drop-zone p{font-size:12px;color:var(--muted)}
+.btn-browse{display:inline-block;margin-top:12px;padding:5px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;font-size:12px;color:var(--accent);cursor:pointer}
+/* ── File info chip ── */
+.file-chip{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;display:none}
+.file-chip .fc-name{font-weight:600;color:var(--accent);font-size:13px;word-break:break-all}
+.file-chip .fc-stats{display:flex;gap:14px;margin-top:6px}
+.file-chip .fc-stat{font-size:11px;color:var(--muted)}
+.file-chip .fc-stat strong{color:var(--text)}
+/* ── Section label ── */
+.slabel{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin-bottom:7px}
+/* ── Feature chips ── */
+.feat-wrap{display:flex;flex-wrap:wrap;gap:6px}
+.feat-chip{display:flex;align-items:center;gap:5px;padding:4px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:20px;font-size:12px;cursor:pointer;transition:.15s;user-select:none}
+.feat-chip:hover{border-color:var(--accent)}
+.feat-chip.on{background:rgba(88,166,255,.15);border-color:var(--accent);color:var(--accent)}
+.feat-chip input{display:none}
+/* ── Mode options ── */
+.mode-wrap{display:flex;flex-direction:column;gap:7px}
+.mode-opt{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;cursor:pointer;transition:.15s}
+.mode-opt:hover{border-color:var(--accent)}
+.mode-opt.on{border-color:var(--accent);background:rgba(88,166,255,.08)}
+.mode-opt input{accent-color:var(--accent)}
+.mode-title{font-size:13px;font-weight:500}
+.mode-desc{font-size:11px;color:var(--muted)}
+/* ── Slider ── */
+.slider-row{display:flex;align-items:center;gap:10px}
+input[type=range]{flex:1;accent-color:var(--accent)}
+.sval{font-size:13px;font-weight:700;color:var(--accent);min-width:36px;text-align:right}
+/* ── Run button ── */
+.run-btn{width:100%;padding:11px;background:var(--accent);color:#000;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:.2s}
+.run-btn:hover:not(:disabled){background:var(--accent-h)}
+.run-btn:disabled{background:var(--border);color:var(--muted);cursor:not-allowed}
+/* ── Spinner ── */
+.spin{width:13px;height:13px;border:2px solid rgba(0,0,0,.2);border-top-color:#000;border-radius:50%;animation:spin .7s linear infinite;display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* ── Preview table ── */
+.preview-wrap{overflow-x:auto;max-height:160px;border-radius:7px;border:1px solid var(--border)}
+table{border-collapse:collapse;width:100%;font-size:11px}
+th{background:var(--surface2);color:var(--muted);padding:5px 9px;text-align:left;font-weight:500;position:sticky;top:0;white-space:nowrap}
+td{padding:4px 9px;border-top:1px solid var(--border);white-space:nowrap}
+tr:hover td{background:var(--surface2)}
+/* ── Placeholder ── */
+.placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-height:300px;color:var(--muted);text-align:center;gap:10px}
+.placeholder .ph-icon{font-size:52px;opacity:.25}
+.placeholder p{font-size:14px;line-height:1.7}
+/* ── Terminal ── */
+.terminal{background:#0a0e13;border:1px solid var(--border);border-radius:10px;overflow:hidden;display:none;flex-direction:column;min-height:320px}
+.term-bar{background:var(--surface2);padding:8px 14px;display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--border);flex-shrink:0}
+.dot{width:11px;height:11px;border-radius:50%}
+.term-title{margin-left:6px;font-size:11px;color:var(--muted);font-family:monospace}
+.term-status{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted)}
+.term-spin{width:12px;height:12px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;display:none}
+.term-body{flex:1;padding:14px;font-family:'Cascadia Code','Consolas','Fira Code',monospace;font-size:12px;line-height:1.65;overflow-y:auto;color:#adbac7;max-height:460px}
+.ll{margin:1px 0;white-space:pre-wrap;word-break:break-word}
+.ll.sec{color:#58a6ff;font-weight:bold}
+.ll.step{color:#3fb950}
+.ll.best{color:#e3b341;font-weight:600}
+.ll.llm-msg{color:#bc8cff}
+.ll.tool{color:#79c0ff}
+.ll.err{color:#f85149}
+/* ── Results ── */
+.results{display:none;flex-direction:column;gap:14px}
+.rcard{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.rcard h4{font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:8px}
+.rcard .val{font-size:22px;font-weight:700;color:var(--accent)}
+.rcard .sub{font-size:11px;color:var(--muted);margin-top:3px}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px}
+/* Algorithm ranking */
+.rank-table{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.rank-table .rt-head{padding:10px 14px;font-size:12px;font-weight:600;background:var(--surface2);border-bottom:1px solid var(--border);color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.algo-row{display:flex;align-items:center;padding:9px 14px;border-bottom:1px solid var(--border);gap:10px}
+.algo-row:last-child{border-bottom:none}
+.ar-rank{font-size:12px;color:var(--muted);width:18px;flex-shrink:0}
+.ar-name{flex:1;font-size:13px}
+.ar-bar-bg{width:90px;background:var(--surface2);border-radius:4px;height:5px;flex-shrink:0}
+.ar-bar{height:5px;border-radius:4px;background:var(--accent)}
+.ar-score{font-size:12px;font-weight:600;color:var(--green);min-width:48px;text-align:right}
+.badge-best{background:rgba(63,185,80,.15);color:var(--green);font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid var(--green);flex-shrink:0}
+/* LLM card */
+.llm-res{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.llm-res .lr-head{font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:8px}
+.llm-res .lr-algo{font-size:20px;font-weight:700;color:var(--purple);margin-bottom:10px}
+.llm-res .lr-reason{font-size:12px;color:var(--text);line-height:1.65;background:var(--surface2);padding:10px 12px;border-radius:7px;border-left:3px solid var(--purple)}
+/* Agreement badge */
+.agree-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600}
+.agree-badge.yes{background:rgba(63,185,80,.12);color:var(--green);border:1px solid var(--green)}
+.agree-badge.no{background:rgba(248,81,73,.12);color:var(--red);border:1px solid var(--red)}
+/* Metrics detail table */
+.metrics-tbl{width:100%;border-collapse:collapse;font-size:12px}
+.metrics-tbl th{color:var(--muted);font-weight:500;padding:5px 8px;text-align:left;border-bottom:1px solid var(--border)}
+.metrics-tbl td{padding:5px 8px;border-bottom:1px solid var(--border)}
+.metrics-tbl tr:last-child td{border-bottom:none}
+.metrics-tbl .good{color:var(--green)}
+.metrics-tbl .warn{color:var(--yellow)}
+/* ── Live panel ── */
+.live-status-bar{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;display:flex;align-items:center;gap:12px}
+.live-pulse{width:11px;height:11px;border-radius:50%;background:var(--muted);flex-shrink:0;transition:background .3s}
+.live-pulse.waiting{background:var(--yellow);animation:pulse-anim 1.2s ease-in-out infinite}
+.live-pulse.ok{background:var(--green);animation:pulse-anim 1.2s ease-in-out infinite}
+.live-pulse.anomaly{background:var(--red);animation:pulse-fast .4s ease-in-out infinite}
+@keyframes pulse-anim{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes pulse-fast{0%,100%{opacity:1}50%{opacity:.2}}
+.live-status-text{font-size:13px;flex:1}
+.live-feed{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.live-feed-head{padding:10px 14px;font-size:12px;font-weight:600;background:var(--surface2);border-bottom:1px solid var(--border);color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.live-feed-body{overflow-x:auto;max-height:420px}
+/* ── Live sidebar ── */
+.url-box{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px}
+.url-box .url-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin-bottom:6px}
+.url-box .url-val{font-family:monospace;font-size:11px;color:var(--accent);word-break:break-all;line-height:1.6}
+.url-box .url-note{font-size:11px;color:var(--muted);margin-top:5px}
+.live-input{width:100%;padding:8px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-size:12px;outline:none;transition:.15s}
+.live-input:focus{border-color:var(--accent)}
+.live-input::placeholder{color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+    <path d="M4.93 4.93a10 10 0 0 0 0 14.14"/>
+    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+    <path d="M8.46 8.46a5 5 0 0 0 0 7.07"/>
+  </svg>
+  <h1>Anomaly Detection Orchestrator</h1>
+  <span class="badge">Diplomski rad</span>
+  <button class="back-btn" id="backBtn">← Nazad</button>
+</header>
+
+<!-- ── Landing screen ── -->
+<div id="landing">
+  <div class="landing-inner">
+    <div class="landing-hint">Odaberite način unosa podataka</div>
+    <div class="choice-cards">
+
+      <div class="choice-card" id="chooseDataset">
+        <div class="cc-icon">📂</div>
+        <div class="cc-title">Gotov Dataset</div>
+        <div class="cc-desc">Uploadujte CSV ili Excel fajl i pokrenite detekciju anomalija nad postojećim podacima</div>
+      </div>
+
+      <div class="choice-card" id="chooseNodeMCU">
+        <div class="cc-icon">📡</div>
+        <div class="cc-title">NodeMCU Live</div>
+        <div class="cc-desc">Primajte očitanja sa senzora u realnom vremenu i odmah prepoznavajte anomalije</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ── Main app (hidden until mode chosen) ── -->
+<div class="main" id="mainApp">
+
+  <!-- Dataset sidebar -->
+  <div class="sidebar" id="datasetSidebar">
+
+    <div>
+      <div class="drop-zone" id="dropZone">
+        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls">
+        <div class="dz-icon">📂</div>
+        <h3>Prevucite CSV ili Excel fajl</h3>
+        <p>Podržani formati: .csv, .xlsx, .xls</p>
+        <div class="btn-browse" id="browseBtn">Odaberi fajl</div>
+      </div>
+      <div class="file-chip" id="fileChip">
+        <div class="fc-name" id="fcName"></div>
+        <div class="fc-stats">
+          <div class="fc-stat"><strong id="fcRows">—</strong> redova</div>
+          <div class="fc-stat"><strong id="fcCols">—</strong> kolona</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="secPreview" style="display:none">
+      <div class="slabel">Pregled podataka</div>
+      <div class="preview-wrap"><table id="previewTbl"></table></div>
+    </div>
+
+    <div id="secFeatures" style="display:none">
+      <div class="slabel">Odabir značajki (numeričke kolone)</div>
+      <div class="feat-wrap" id="featWrap"></div>
+    </div>
+
+    <div id="secMode" style="display:none">
+      <div class="slabel">Mod pokretanja</div>
+      <div class="mode-wrap">
+        <label class="mode-opt on">
+          <input type="radio" name="mode" value="rule" checked>
+          <div><div class="mode-title">Rule-Based</div><div class="mode-desc">Brzo, deterministički — preporučeno</div></div>
+        </label>
+        <label class="mode-opt">
+          <input type="radio" name="mode" value="llm">
+          <div><div class="mode-title">LLM (Groq AI)</div><div class="mode-desc">AI agent s obrazloženjem</div></div>
+        </label>
+        <label class="mode-opt">
+          <input type="radio" name="mode" value="both">
+          <div><div class="mode-title">Oba načina</div><div class="mode-desc">Usporedba Rule-Based vs LLM</div></div>
+        </label>
+      </div>
+    </div>
+
+    <div id="secContam" style="display:none">
+      <div class="slabel">Očekivana stopa anomalija</div>
+      <div class="slider-row">
+        <input type="range" id="contamSlider" min="1" max="20" value="5" step="1">
+        <div class="sval" id="contamVal">5%</div>
+      </div>
+    </div>
+
+    <div id="secRun" style="display:none">
+      <button class="run-btn" id="runBtn" disabled>
+        <span class="spin" id="runSpin"></span>
+        <span id="runTxt">▶&nbsp; Pokreni analizu</span>
+      </button>
+    </div>
+
+  </div><!-- /datasetSidebar -->
+
+  <!-- Live NodeMCU sidebar -->
+  <div class="sidebar" id="liveSidebar" style="display:none">
+
+    <div>
+      <div class="slabel">Kolone koje šalje NodeMCU</div>
+      <input type="text" id="liveFeatsInput" class="live-input"
+             placeholder="npr. temperature, humidity">
+      <div style="font-size:11px;color:var(--muted);margin-top:5px">Odvojite zarezom · mora odgovarati JSON ključevima</div>
+    </div>
+
+    <div>
+      <div class="slabel">Očekivana stopa anomalija</div>
+      <div class="slider-row">
+        <input type="range" id="liveContamSlider" min="1" max="20" value="5" step="1">
+        <div class="sval" id="liveContamVal">5%</div>
+      </div>
+    </div>
+
+    <div class="url-box">
+      <div class="url-label">NodeMCU šalje HTTP POST na</div>
+      <div class="url-val">POST http://{{ server_ip }}:5000/push</div>
+      <div class="url-note">Content-Type: application/json<br>Body: {"temperature": 25.3, "humidity": 60.1}</div>
+    </div>
+
+    <div>
+      <button class="run-btn" id="liveStartBtn">
+        <span id="liveStartTxt">▶&nbsp; Pokreni live praćenje</span>
+      </button>
+    </div>
+
+    <div id="liveSaveDiv" style="display:none">
+      <button class="run-btn" id="liveSaveBtn" style="background:var(--green);color:#000">
+        ⬇&nbsp; Spremi podatke u CSV
+      </button>
+    </div>
+
+    <div id="liveAlgoInfo" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px">
+      <div class="slabel" style="margin-bottom:4px">Odabrani algoritam</div>
+      <div id="liveAlgoName" style="font-size:13px;font-weight:600;color:var(--accent)">—</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:3px">Bira se automatski svakih 50 očitanja</div>
+    </div>
+
+  </div><!-- /liveSidebar -->
+
+  <!-- ── Right content ── -->
+  <div class="content">
+
+    <!-- Dataset: placeholder -->
+    <div class="placeholder" id="placeholder">
+      <div class="ph-icon">🔍</div>
+      <p>Uploadujte CSV ili Excel fajl<br>za pokretanje detekcije anomalija</p>
+    </div>
+
+    <!-- Dataset: terminal -->
+    <div class="terminal" id="terminal">
+      <div class="term-bar">
+        <div class="dot" style="background:#ff5f57"></div>
+        <div class="dot" style="background:#ffbd2e"></div>
+        <div class="dot" style="background:#28c840"></div>
+        <span class="term-title">anomaly_detection_orchestrator</span>
+        <div class="term-status">
+          <div class="term-spin" id="termSpin"></div>
+          <span id="termStatus"></span>
+        </div>
+      </div>
+      <div class="term-body" id="termBody"></div>
+    </div>
+
+    <!-- Dataset: results -->
+    <div class="results" id="results">
+      <div id="resultBody"></div>
+    </div>
+
+    <!-- Live NodeMCU panel -->
+    <div id="livePanel" style="display:none;flex-direction:column;gap:14px">
+
+      <!-- Status bar -->
+      <div class="live-status-bar">
+        <div class="live-pulse" id="livePulse"></div>
+        <div class="live-status-text" id="liveStatusText">Čekam pokretanje...</div>
+      </div>
+
+      <!-- Stats -->
+      <div class="rgrid">
+        <div class="rcard"><h4>Ukupno očitanja</h4><div class="val" id="statTotal">0</div></div>
+        <div class="rcard"><h4>Anomalije</h4><div class="val" style="color:var(--red)" id="statAnomalies">0</div></div>
+        <div class="rcard"><h4>Stopa anomalija</h4><div class="val" id="statRate">—</div></div>
+        <div class="rcard"><h4>Bufferirano</h4><div class="val" style="font-size:16px" id="statBuffered">0 / 30</div><div class="sub">min. za detekciju</div></div>
+      </div>
+
+      <!-- Live feed table -->
+      <div class="live-feed">
+        <div class="live-feed-head">Live očitanja (zadnjih 50)</div>
+        <div class="live-feed-body">
+          <table id="liveTable" style="width:100%;border-collapse:collapse;font-size:12px">
+            <thead id="liveTableHead">
+              <tr>
+                <th style="background:var(--surface2);color:var(--muted);padding:5px 9px;text-align:left;position:sticky;top:0">#</th>
+                <th style="background:var(--surface2);color:var(--muted);padding:5px 9px;text-align:left;position:sticky;top:0">Status</th>
+              </tr>
+            </thead>
+            <tbody id="liveTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- /livePanel -->
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<script>
+// ── Mode selection (landing) ───────────────────────────────────────────────
+document.getElementById('chooseDataset').addEventListener('click', () => {
+  document.getElementById('landing').style.display = 'none';
+  const m = document.getElementById('mainApp');
+  m.style.display = 'grid';
+  document.getElementById('datasetSidebar').style.display = 'flex';
+  document.getElementById('liveSidebar').style.display = 'none';
+  document.getElementById('placeholder').style.display = 'flex';
+  document.getElementById('livePanel').style.display = 'none';
+  document.getElementById('backBtn').style.display = 'block';
+});
+
+document.getElementById('chooseNodeMCU').addEventListener('click', () => {
+  document.getElementById('landing').style.display = 'none';
+  const m = document.getElementById('mainApp');
+  m.style.display = 'grid';
+  document.getElementById('datasetSidebar').style.display = 'none';
+  document.getElementById('liveSidebar').style.display = 'flex';
+  document.getElementById('placeholder').style.display = 'none';
+  document.getElementById('terminal').style.display = 'none';
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('livePanel').style.display = 'flex';
+  document.getElementById('backBtn').style.display = 'block';
+});
+
+document.getElementById('backBtn').addEventListener('click', () => {
+  if (liveMode) stopLive();
+  document.getElementById('mainApp').style.display = 'none';
+  document.getElementById('landing').style.display = 'flex';
+  document.getElementById('backBtn').style.display = 'none';
+});
+
+// ── Dataset: drop zone ─────────────────────────────────────────────────────
+let fileId = null;
+let selectedFeats = new Set();
+let running = false;
+let evtSrc = null;
+
+const dz = document.getElementById('dropZone');
+const fi = document.getElementById('fileInput');
+
+document.getElementById('browseBtn').addEventListener('click', e => { e.stopPropagation(); fi.click(); });
+dz.addEventListener('click', () => fi.click());
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+fi.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+async function handleFile(file) {
+  dz.querySelector('h3').textContent = 'Učitavanje…';
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await fetch('/upload', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (d.error) { alert('Greška: ' + d.error); dz.querySelector('h3').textContent = 'Prevucite CSV ili Excel fajl'; return; }
+
+    fileId = d.file_id;
+    document.getElementById('fcName').textContent = file.name;
+    document.getElementById('fcRows').textContent = d.n_rows.toLocaleString();
+    document.getElementById('fcCols').textContent = d.n_cols;
+    document.getElementById('fileChip').style.display = 'block';
+    dz.style.display = 'none';
+
+    buildPreview(d.columns, d.preview);
+    document.getElementById('secPreview').style.display = 'block';
+    buildFeats(d.numeric_columns);
+    document.getElementById('secFeatures').style.display = 'block';
+    document.getElementById('secMode').style.display = 'block';
+    document.getElementById('secContam').style.display = 'block';
+    document.getElementById('secRun').style.display = 'block';
+
+    document.getElementById('placeholder').style.display = 'none';
+    const term = document.getElementById('terminal');
+    term.style.display = 'flex';
+    document.getElementById('termBody').innerHTML = '<span style="color:var(--muted)">Fajl učitan. Odaberite značajke i kliknite Pokreni analizu.</span>';
+  } catch(e) {
+    alert('Mrežna greška: ' + e.message);
+    dz.querySelector('h3').textContent = 'Prevucite CSV ili Excel fajl';
+  }
+}
+
+function buildPreview(cols, rows) {
+  const t = document.getElementById('previewTbl');
+  t.innerHTML = `<thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead>`
+    + `<tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${r[c]??''}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+
+function buildFeats(numCols) {
+  selectedFeats.clear();
+  const wrap = document.getElementById('featWrap');
+  wrap.innerHTML = '';
+  numCols.forEach(col => {
+    const lbl = document.createElement('label');
+    lbl.className = 'feat-chip';
+    lbl.innerHTML = `<input type="checkbox" value="${col}"><span>${col}</span>`;
+    const cb = lbl.querySelector('input');
+    cb.addEventListener('change', () => {
+      cb.checked ? (selectedFeats.add(col), lbl.classList.add('on')) : (selectedFeats.delete(col), lbl.classList.remove('on'));
+      refreshRunBtn();
+    });
+    const lo = col.toLowerCase();
+    if (['temperature','humidity','temp','hum','pressure','voltage','current'].some(k => lo.includes(k))) {
+      cb.checked = true; lbl.classList.add('on'); selectedFeats.add(col);
+    }
+    wrap.appendChild(lbl);
+  });
+  refreshRunBtn();
+}
+
+document.querySelectorAll('.mode-opt').forEach(opt => {
+  opt.addEventListener('click', () => {
+    document.querySelectorAll('.mode-opt').forEach(o => o.classList.remove('on'));
+    opt.classList.add('on');
+  });
+});
+
+document.getElementById('contamSlider').addEventListener('input', function() {
+  document.getElementById('contamVal').textContent = this.value + '%';
+});
+
+function refreshRunBtn() {
+  document.getElementById('runBtn').disabled = selectedFeats.size < 1 || running;
+}
+
+document.getElementById('runBtn').addEventListener('click', startRun);
+
+function startRun() {
+  if (running || !fileId || selectedFeats.size < 1) return;
+  running = true; refreshRunBtn();
+  document.getElementById('runSpin').style.display = 'block';
+  document.getElementById('runTxt').textContent = 'Pokrenuto…';
+
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  const contam = parseInt(document.getElementById('contamSlider').value) / 100;
+
+  document.getElementById('termBody').innerHTML = '';
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('resultBody').innerHTML = '';
+  document.getElementById('termSpin').style.display = 'block';
+  document.getElementById('termStatus').textContent = 'Analiziram…';
+
+  const p = new URLSearchParams({ file_id: fileId, mode, contamination: contam });
+  selectedFeats.forEach(f => p.append('features', f));
+
+  if (evtSrc) evtSrc.close();
+  evtSrc = new EventSource('/stream?' + p.toString());
+  evtSrc.onmessage = e => handleMsg(JSON.parse(e.data));
+  evtSrc.onerror = () => { addLog('ERROR: Veza prekinuta', 'err'); finishRun(); };
+}
+
+function handleMsg(m) {
+  if (m.type === 'log')    addLog(m.text);
+  else if (m.type === 'result') showResults(m.data);
+  else if (m.type === 'error')  { addLog('ERROR:\n' + m.text, 'err'); finishRun(); }
+  else if (m.type === 'done')   finishRun();
+}
+
+function addLog(txt, cls) {
+  const b = document.getElementById('termBody');
+  const d = document.createElement('div');
+  d.className = 'll';
+  if (cls) {
+    d.classList.add(cls);
+  } else {
+    if (/={3,}/.test(txt) || /ORCHESTRATOR|COMPARISON/.test(txt)) d.classList.add('sec');
+    else if (/^\s*\[[\d/]+\]/.test(txt)) d.classList.add('step');
+    else if (/Best algorithm|BEST|Final recommendation/.test(txt)) d.classList.add('best');
+    else if (/\[LLM\]/.test(txt)) d.classList.add('llm-msg');
+    else if (/\[Tool/.test(txt)) d.classList.add('tool');
+  }
+  d.textContent = txt;
+  b.appendChild(d);
+  b.scrollTop = b.scrollHeight;
+}
+
+function finishRun() {
+  running = false; refreshRunBtn();
+  document.getElementById('runSpin').style.display = 'none';
+  document.getElementById('runTxt').textContent = '▶  Pokreni analizu';
+  document.getElementById('termSpin').style.display = 'none';
+  document.getElementById('termStatus').textContent = 'Završeno ✓';
+  if (evtSrc) { evtSrc.close(); evtSrc = null; }
+}
+
+// ── Live NodeMCU ──────────────────────────────────────────────────────────
+let liveMode = false;
+let liveEvtSrc = null;
+let liveReadingCount = 0;
+let liveAnomalyCount = 0;
+let liveFeatures = [];
+let liveTableInitialized = false;
+let anomalyFlashTimer = null;
+
+document.getElementById('liveContamSlider').addEventListener('input', function() {
+  document.getElementById('liveContamVal').textContent = this.value + '%';
+});
+
+document.getElementById('liveStartBtn').addEventListener('click', () => {
+  if (!liveMode) startLive(); else stopLive();
+});
+
+
+document.getElementById('liveSaveBtn').addEventListener('click', () => {
+  window.location.href = '/live-export';
+});
+function startLive() {
+  const featsRaw = document.getElementById('liveFeatsInput').value.trim();
+  if (!featsRaw) { alert('Unesite nazive kolona koje NodeMCU šalje'); return; }
+
+  liveFeatures = featsRaw.split(',').map(s => s.trim()).filter(Boolean);
+  const contamination = parseInt(document.getElementById('liveContamSlider').value) / 100;
+
+  liveMode = true;
+  liveReadingCount = 0;
+  liveAnomalyCount = 0;
+  liveTableInitialized = false;
+
+  document.getElementById('liveSaveDiv').style.display = 'none';
+  document.getElementById('liveStartBtn').style.background = 'var(--red)';
+  document.getElementById('liveStartTxt').textContent = '■  Zaustavi praćenje';
+  document.getElementById('liveAlgoInfo').style.display = 'none';
+  document.getElementById('liveAlgoName').textContent = '—';
+
+  document.getElementById('statTotal').textContent = '0';
+  document.getElementById('statAnomalies').textContent = '0';
+  document.getElementById('statRate').textContent = '—';
+  document.getElementById('statBuffered').textContent = '0 / 30';
+  document.getElementById('liveTableBody').innerHTML = '';
+
+  const pulse = document.getElementById('livePulse');
+  pulse.className = 'live-pulse waiting';
+  document.getElementById('liveStatusText').textContent = 'Čekam podatke s NodeMCU...';
+
+  const p = new URLSearchParams({ contamination });
+  liveFeatures.forEach(f => p.append('features', f));
+
+  if (liveEvtSrc) liveEvtSrc.close();
+  liveEvtSrc = new EventSource('/live-stream?' + p.toString());
+  liveEvtSrc.onmessage = e => handleLiveMsg(JSON.parse(e.data));
+  liveEvtSrc.onerror = () => {
+    document.getElementById('liveStatusText').textContent = 'Veza prekinuta';
+    document.getElementById('livePulse').className = 'live-pulse';
+    document.getElementById('livePulse').style.background = 'var(--red)';
+  };
+}
+
+function stopLive() {
+  liveMode = false;
+  if (liveEvtSrc) { liveEvtSrc.close(); liveEvtSrc = null; }
+  if (anomalyFlashTimer) { clearTimeout(anomalyFlashTimer); anomalyFlashTimer = null; }
+  document.getElementById('liveStartBtn').style.background = 'var(--accent)';
+  document.getElementById('liveStartTxt').textContent = '▶  Pokreni live praćenje';
+  document.getElementById('livePulse').className = 'live-pulse';
+  document.getElementById('liveStatusText').textContent = 'Praćenje zaustavljeno.';
+  if (liveReadingCount > 0) document.getElementById('liveSaveDiv').style.display = 'block';
+}
+
+function handleLiveMsg(m) {
+  if (m.type === 'ping') return;
+  if (m.type === 'connected') {
+    document.getElementById('liveStatusText').textContent = m.text || 'Povezano';
+    return;
+  }
+  if (m.type !== 'reading') return;
+
+  const pulse = document.getElementById('livePulse');
+
+  // Buffering phase
+  if (m.message) {
+    document.getElementById('liveStatusText').textContent = m.message;
+    document.getElementById('statBuffered').textContent =
+      `${m.n_buffered ?? 0} / ${m.min_points ?? 30}`;
+    pulse.className = 'live-pulse waiting';
+    // Still add row even during buffering (show raw values, no anomaly verdict)
+    if (m.values && Object.keys(m.values).length) addLiveRow(m);
+    return;
+  }
+
+  // Detection active
+  liveReadingCount++;
+  if (m.is_anomaly) liveAnomalyCount++;
+
+  document.getElementById('statTotal').textContent = liveReadingCount;
+  document.getElementById('statAnomalies').textContent = liveAnomalyCount;
+  document.getElementById('statRate').textContent =
+    (liveAnomalyCount / liveReadingCount * 100).toFixed(1) + '%';
+  document.getElementById('statBuffered').textContent =
+    `${m.n_buffered ?? '—'} / 30`;
+
+  if (m.algorithm) {
+    document.getElementById('liveAlgoInfo').style.display = 'block';
+    document.getElementById('liveAlgoName').textContent = m.algorithm;
+  }
+
+  if (m.is_anomaly) {
+    pulse.className = 'live-pulse anomaly';
+    document.getElementById('liveStatusText').innerHTML =
+      `<strong style="color:var(--red)">⚠ ANOMALIJA DETEKTOVANA!</strong>&nbsp;— Algoritam: ${m.algorithm ?? '—'}`;
+    if (anomalyFlashTimer) clearTimeout(anomalyFlashTimer);
+    anomalyFlashTimer = setTimeout(() => {
+      if (liveMode) {
+        pulse.className = 'live-pulse ok';
+        document.getElementById('liveStatusText').textContent =
+          `Aktivno — Algoritam: ${m.algorithm ?? '—'}`;
+      }
+    }, 2500);
+  } else {
+    if (!anomalyFlashTimer) {
+      pulse.className = 'live-pulse ok';
+      document.getElementById('liveStatusText').textContent =
+        `Aktivno — Algoritam: ${m.algorithm ?? '—'}`;
+    }
+  }
+
+  addLiveRow(m);
+}
+
+function addLiveRow(m) {
+  const tbody = document.getElementById('liveTableBody');
+  const thead = document.getElementById('liveTableHead');
+
+  const cols = m.values ? Object.keys(m.values) : [];
+
+  if (!liveTableInitialized && cols.length) {
+    thead.innerHTML = `<tr>
+      <th style="background:var(--surface2);color:var(--muted);padding:5px 9px;text-align:left;position:sticky;top:0">#</th>
+      ${cols.map(c => `<th style="background:var(--surface2);color:var(--muted);padding:5px 9px;text-align:left;position:sticky;top:0">${c}</th>`).join('')}
+      <th style="background:var(--surface2);color:var(--muted);padding:5px 9px;text-align:left;position:sticky;top:0">Status</th>
+    </tr>`;
+    liveTableInitialized = true;
+  }
+
+  const rowNum = liveReadingCount || (tbody.rows.length + 1);
+  const isAnomaly = m.is_anomaly === true;
+  const isPending = m.is_anomaly === null || m.is_anomaly === undefined;
+  const rowBg = isAnomaly ? 'background:rgba(248,81,73,.08)' : '';
+  const statusHtml = isPending
+    ? `<span style="color:var(--muted)">—</span>`
+    : isAnomaly
+      ? `<span style="color:var(--red);font-weight:600">⚠ Anomalija</span>`
+      : `<span style="color:var(--green)">✓ Normalno</span>`;
+
+  const tr = document.createElement('tr');
+  if (rowBg) tr.style.cssText = rowBg;
+  tr.innerHTML = `
+    <td style="padding:4px 9px;border-top:1px solid var(--border);color:var(--muted)">${rowNum}</td>
+    ${cols.map(c => `<td style="padding:4px 9px;border-top:1px solid var(--border)">${m.values[c] ?? '—'}</td>`).join('')}
+    <td style="padding:4px 9px;border-top:1px solid var(--border)">${statusHtml}</td>
+  `;
+
+  tbody.insertBefore(tr, tbody.firstChild);
+  while (tbody.rows.length > 50) tbody.deleteRow(tbody.rows.length - 1);
+}
+
+// ── Results rendering (dataset mode) ──────────────────────────────────────
+function fmt(v, dec=4) { return (v == null || v === undefined) ? '—' : Number(v).toFixed(dec); }
+
+function showResults(data) {
+  const rb = document.getElementById('resultBody');
+  let html = '';
+
+  if (data.rule) {
+    const r = data.rule;
+    const scores = r.all_scores || {};
+    const sorted = Object.entries(scores).sort((a,b) => b[1]-a[1]);
+    const maxSc = sorted.length ? (sorted[0][1] || 1) : 1;
+    const bm = r.best_metrics || {};
+    const profile = r.profile || {};
+
+    html += `<div class="rgrid">
+      <div class="rcard"><h4>Najbolji algoritam</h4><div class="val" style="font-size:16px">${r.best_algorithm||'—'}</div><div class="sub">Weighted score: ${fmt(r.best_score)}</div></div>
+      ${bm.n_anomalies!=null?`<div class="rcard"><h4>Anomalije</h4><div class="val">${bm.n_anomalies}</div><div class="sub">${fmt(bm.anomaly_pct,2)}% od ukupnog</div></div>`:''}
+      ${profile.n_samples?`<div class="rcard"><h4>Uzoraka</h4><div class="val">${profile.n_samples}</div><div class="sub">IQR outlier: ${fmt(profile.iqr_outlier_pct,2)}%</div></div>`:''}
+      ${bm.silhouette_score!=null?`<div class="rcard"><h4>Silhouette score</h4><div class="val">${fmt(bm.silhouette_score)}</div><div class="sub">Viši = bolji [-1,1]</div></div>`:''}
+    </div>`;
+
+    html += `<div class="rank-table"><div class="rt-head">Rangiranje algoritama (Rule-Based)</div>
+    ${sorted.map(([algo,sc],i) => `<div class="algo-row">
+      <div class="ar-rank">${i+1}.</div>
+      <div class="ar-name">${algo}</div>
+      <div class="ar-bar-bg"><div class="ar-bar" style="width:${maxSc>0?(sc/maxSc*100).toFixed(1):0}%"></div></div>
+      <div class="ar-score">${fmt(sc)}</div>
+      ${i===0?'<span class="badge-best">BEST</span>':''}
+    </div>`).join('')}
+    </div>`;
+
+    const allM = r.all_metrics || {};
+    if (Object.keys(allM).length) {
+      html += `<div class="rcard" style="margin-top:0"><h4>Metrike po algoritmu</h4>
+      <table class="metrics-tbl">
+        <thead><tr><th>Algoritam</th><th>Silhouette ↑</th><th>Davies-Bouldin ↓</th><th>Calinski-H ↑</th><th>Cont.Dev ↓</th><th>Anomalije</th></tr></thead>
+        <tbody>${sorted.map(([algo]) => {
+          const m = allM[algo]||{};
+          if (!m.valid) return `<tr><td>${algo}</td><td colspan="5" style="color:var(--muted)">nevažeći</td></tr>`;
+          return `<tr><td><strong>${algo}</strong>${algo===r.best_algorithm?' <span class="badge-best">✓</span>':''}</td>
+            <td class="${m.silhouette_score>0?'good':'warn'}">${fmt(m.silhouette_score)}</td>
+            <td class="${m.davies_bouldin_score<2?'good':'warn'}">${fmt(m.davies_bouldin_score)}</td>
+            <td>${fmt(m.calinski_harabasz_score,1)}</td>
+            <td>${fmt(m.contamination_deviation)}</td>
+            <td>${m.n_anomalies??'—'} (${fmt(m.anomaly_pct,2)}%)</td></tr>`;
+        }).join('')}
+        </tbody>
+      </table></div>`;
+    }
+
+    if (r.exclusion_reasons && r.exclusion_reasons.length) {
+      html += `<div class="rcard"><h4>Razlozi isključivanja algoritama</h4>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:5px">
+        ${r.exclusion_reasons.map(x=>`<li style="font-size:12px;color:var(--muted)">• ${x}</li>`).join('')}
+        </ul></div>`;
+    }
+  }
+
+  if (data.llm) {
+    const l = data.llm;
+    html += `<div class="llm-res"><div class="lr-head">LLM Orchestrator (Groq · ${l.iterations??'?'} iteracija)</div>
+      <div class="lr-algo">${l.best_algorithm||'—'}</div>
+      <div class="lr-reason">${(l.reasoning||'—').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
+    </div>`;
+  }
+
+  if (data.rule && data.llm) {
+    const agree = data.rule.best_algorithm === data.llm.best_algorithm;
+    html += `<div style="display:flex;align-items:center;gap:10px;padding:4px 0">
+      <span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px">Slaganje:</span>
+      <span class="agree-badge ${agree?'yes':'no'}">
+        ${agree ? '✓ DA — oba preporučuju "'+data.rule.best_algorithm+'"' : '✗ NE — različite preporuke'}
+      </span>
+    </div>`;
+  }
+
+  document.getElementById('resultBody').innerHTML = html;
+  const res = document.getElementById('results');
+  res.style.display = 'flex';
+}
+</script>
+</body>
+</html>
