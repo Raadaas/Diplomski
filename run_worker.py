@@ -84,6 +84,31 @@ def main():
         payload: dict = {}
         if rule_result:
             payload["rule"] = _serialize(rule_result)
+
+            all_preds = rule_result.get("all_predictions", {})
+            if all_preds and features:
+                n = min(len(next(iter(all_preds.values()))), len(df))
+                step = max(1, n // 1500)
+                indices = list(range(0, n, step))
+                feat_vals = {}
+                for f in features:
+                    if f in df.columns:
+                        col = df[f].values
+                        feat_vals[f] = [
+                            float(col[i]) if col[i] == col[i] else None
+                            for i in indices
+                        ]
+                algo_anomalies = {
+                    algo: [1 if preds[i] == -1 else 0 for i in indices]
+                    for algo, preds in all_preds.items()
+                }
+                payload["chart_data"] = {
+                    "indices": indices,
+                    "features": feat_vals,
+                    "algorithms": algo_anomalies,
+                    "best_algorithm": rule_result.get("best_algorithm", ""),
+                }
+
         if llm_result:
             payload["llm"] = _serialize(llm_result)
 

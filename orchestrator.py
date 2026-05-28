@@ -16,6 +16,13 @@ Environment variables:
 import sys
 import json
 import warnings
+
+# Ensure Unicode output works on Windows terminals (cp1252 -> utf-8)
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 import numpy as np
 import pandas as pd
 from scipy import stats as scipy_stats
@@ -37,6 +44,128 @@ warnings.filterwarnings("ignore")
 CONTAMINATION = 0.05
 FEATURES = ["temperature", "humidity"]
 DATASET_PATH = "dataset.csv"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Time-Series Feature Engineering & Pseudo-Label Evaluation
+# ─────────────────────────────────────────────────────────────────────────────
+
+_ROLLING_WINDOW = 10  # window size for rolling statistics
+
+# Hardcoded "box opening" event intervals (0-based row indices) for dataset.csv.
+# Identified by visual inspection: three sharp temperature drops of ~9-10°C over ~4 min,
+# plus two post-event re-warming periods (box closed again).
+MANUAL_PSEUDO_LABEL_INTERVALS: list[tuple[int, int]] = [
+    (3650, 3800),   # Opening event 1: ~02:03-02:08, temp 33.8°C ->24.8°C
+    (5900, 6060),   # Opening event 2: ~03:19-03:24, temp 33.8°C ->23.8°C
+    (9115, 9260),   # Opening event 3: ~05:08-05:12, temp 33.9°C ->24.5°C
+    (3800, 4050),   # Post-event 1: re-warming after box closed
+    (6060, 6350),   # Post-event 2: re-warming after box closed
+]
+
+
+def add_timeseries_features(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Append time-series features (first/second-order diffs, rolling stats,
+    rate-of-change, and rolling-baseline-subtracted detrended values) to a copy of df.
+    Returns (new_df, list_of_added_feature_names).
+    Only adds features when the required base column exists.
+    Rolling-baseline subtraction acts as simple detrending, separating
+    seasonal/trend patterns from sudden change events.
+    """
+    df = df.copy()
+    new_cols: list[str] = []
+    w = _ROLLING_WINDOW
+
+    if "temperature" in df.columns:
+        roll_mean = df["temperature"].rolling(w, min_periods=1).mean()
+        roll_std = df["temperature"].rolling(w, min_periods=1).std()
+        df["temperature_diff"] = df["temperature"].diff().fillna(0)
+        df["temperature_diff2"] = df["temperature_diff"].diff().fillna(0)
+        df["temp_rolling_mean"] = roll_mean
+        df["temp_rolling_std"] = roll_std.fillna(0)
+        df["temp_rate_of_change"] = df["temperature_diff"].abs()
+        df["temp_detrended"] = (df["temperature"] - roll_mean).fillna(0)
+        new_cols += [
+            "temperature_diff", "temperature_diff2",
+            "temp_rolling_mean", "temp_rolling_std",
+            "temp_rate_of_change", "temp_detrended",
+        ]
+
+    if "humidity" in df.columns:
+        roll_mean_h = df["humidity"].rolling(w, min_periods=1).mean()
+        roll_std_h = df["humidity"].rolling(w, min_periods=1).std()
+        df["humidity_diff"] = df["humidity"].diff().fillna(0)
+        df["humidity_diff2"] = df["humidity_diff"].diff().fillna(0)
+        df["hum_rolling_mean"] = roll_mean_h
+        df["hum_rolling_std"] = roll_std_h.fillna(0)
+        df["hum_rate_of_change"] = df["humidity_diff"].abs()
+        df["hum_detrended"] = (df["humidity"] - roll_mean_h).fillna(0)
+        new_cols += [
+            "humidity_diff", "humidity_diff2",
+            "hum_rolling_mean", "hum_rolling_std",
+            "hum_rate_of_change", "hum_detrended",
+        ]
+
+    return df, new_cols
+
+
+def compute_auto_pseudo_labels(
+    df: pd.DataFrame,
+    threshold_temp: float = 0.5,
+    threshold_hum: float = 2.0,
+    N: int = 5,
+) -> np.ndarray:
+    """
+    Auto-detect 'box opening' events by thresholding the absolute rate of change.
+    A window of ±N rows around each detected event is marked as anomaly (1), rest as 0.
+    """
+    labels = np.zeros(len(df), dtype=int)
+
+    temp_roc = (
+        df["temp_rate_of_change"].values
+        if "temp_rate_of_change" in df.columns
+        else np.abs(np.concatenate([[0.0], np.diff(df["temperature"].values)]))
+    )
+    hum_roc = (
+        df["hum_rate_of_change"].values
+        if "hum_rate_of_change" in df.columns
+        else np.abs(np.concatenate([[0.0], np.diff(df["humidity"].values)]))
+    )
+
+    event_mask = (temp_roc > threshold_temp) | (hum_roc > threshold_hum)
+    for idx in np.where(event_mask)[0]:
+        labels[max(0, idx - N) : min(len(df), idx + N + 1)] = 1
+
+    return labels
+
+
+def compute_manual_pseudo_labels(
+    n_rows: int,
+    intervals: list[tuple[int, int]],
+) -> np.ndarray:
+    """Create binary pseudo-labels from hardcoded (start, end) row-index intervals."""
+    labels = np.zeros(n_rows, dtype=int)
+    for start, end in intervals:
+        labels[max(0, start) : min(n_rows, end + 1)] = 1
+    return labels
+
+
+def precision_recall_f1(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
+    """Compute precision, recall, F1 for binary anomaly predictions (1 = anomaly)."""
+    tp = int(((y_pred == 1) & (y_true == 1)).sum())
+    fp = int(((y_pred == 1) & (y_true == 0)).sum())
+    fn = int(((y_pred == 0) & (y_true == 1)).sum())
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+    return {
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -132,7 +261,7 @@ class AlgorithmRunner:
             distances, _ = nbrs.kneighbors(X_scaled)
             k_dists = distances[:, -1]
 
-            # DHT11 low resolution → many duplicate points → k_dists can be all 0.
+            # DHT11 low resolution ->many duplicate points ->k_dists can be all 0.
             # Use only non-zero distances to estimate eps.
             nonzero = k_dists[k_dists > 0]
             if len(nonzero) == 0:
@@ -257,16 +386,16 @@ class RuleBasedOrchestrator:
                 f"DBSCAN excluded: IQR outlier % = {iqr_pct:.2f}% < 2% (too few local anomalies)"
             )
 
-        # Highly correlated features → Elliptic Envelope (Mahalanobis) preferred
+        # Highly correlated features ->Elliptic Envelope (Mahalanobis) preferred
         if max_corr > 0.7:
             exclusion_reasons.append(
-                f"High feature correlation ({max_corr:.2f}) → Elliptic Envelope preferred"
+                f"High feature correlation ({max_corr:.2f}) ->Elliptic Envelope preferred"
             )
 
-        # High skewness → Isolation Forest handles non-Gaussian distributions better
+        # High skewness ->Isolation Forest handles non-Gaussian distributions better
         if max_skew > 1.0:
             exclusion_reasons.append(
-                f"High skewness ({max_skew:.2f}) → Isolation Forest preferred"
+                f"High skewness ({max_skew:.2f}) ->Isolation Forest preferred"
             )
 
         return candidates, exclusion_reasons
@@ -319,32 +448,60 @@ class RuleBasedOrchestrator:
         print("RULE-BASED ORCHESTRATOR")
         print("=" * 60)
 
-        # Step 1: Profile
-        print("\n[1/4] Profiling dataset...")
-        profile = self.profiler.profile(df, features)
+        # Step 1: Engineer time-series features
+        print("\n[1/5] Engineering time-series features...")
+        df_ts, ts_features = add_timeseries_features(df)
+        all_features = features + ts_features
+        print(f"      Base features: {features}")
+        print(f"      Added {len(ts_features)} time-series features (diffs, rolling stats, detrended)")
+        print(f"      Total feature count: {len(all_features)}")
+
+        # Step 2: Profile
+        print("\n[2/5] Profiling dataset...")
+        profile = self.profiler.profile(df_ts, all_features)
         print(f"      Samples: {profile['n_samples']}, Features: {profile['n_features']}")
         print(f"      IQR outlier %: {profile['iqr_outlier_pct']:.2f}%")
         print(f"      Max |correlation|: {profile['max_abs_correlation']:.3f}")
         print(f"      Max |skewness|: {profile['max_abs_skewness']:.3f}")
 
-        # Step 2: Select candidate algorithms
-        print("\n[2/4] Selecting candidate algorithms...")
+        # Step 3: Select candidate algorithms
+        print("\n[3/5] Selecting candidate algorithms...")
         candidates, reasons = self._select_algorithms(profile)
         for r in reasons:
             print(f"      • {r}")
         print(f"      Candidates: {candidates}")
 
-        # Step 3: Train & evaluate all candidates
-        print("\n[3/4] Training and evaluating algorithms...")
+        # Step 4: Train & evaluate all candidates
+        print("\n[4/5] Training and evaluating algorithms...")
+        print("      -- Clustering metrics note ------------------------------------------")
+        print("      Silhouette, Davies-Bouldin, and Calinski-Harabasz measure how well")
+        print("      two groups are separated in feature space. They do NOT confirm")
+        print("      whether detected anomalies correspond to real events.")
+        print("      Use pseudo-label metrics (step 5) as the primary signal.")
+        print("      ---------------------------------------------------------------------")
+
         scaler = StandardScaler()
-        X_scaled = scaler.fit_transform(df[features].values)
+        X_scaled = scaler.fit_transform(df_ts[all_features].values)
+
+        # Compute pseudo-labels once (used for all algorithms)
+        auto_pl = compute_auto_pseudo_labels(df_ts)
+        manual_pl = compute_manual_pseudo_labels(len(df_ts), MANUAL_PSEUDO_LABEL_INTERVALS)
+        n_auto = int(auto_pl.sum())
+        n_manual = int(manual_pl.sum())
+        print(f"\n      Pseudo-labels: auto={n_auto} rows flagged, manual={n_manual} rows flagged")
+        print("      (heuristic estimates — NOT ground truth)\n")
 
         all_metrics: dict[str, dict] = {}
+        all_preds: dict[str, np.ndarray] = {}
         for algo in candidates:
             print(f"      Running {algo}...", end=" ")
             try:
                 preds = self.runner.run(algo, X_scaled, contamination)
+                all_preds[algo] = preds
                 metrics = self.evaluator.evaluate(X_scaled, preds, contamination)
+                pred_binary = (preds == -1).astype(int)
+                metrics["pseudo_label_auto"] = precision_recall_f1(auto_pl, pred_binary)
+                metrics["pseudo_label_manual"] = precision_recall_f1(manual_pl, pred_binary)
                 all_metrics[algo] = metrics
                 print(
                     f"silhouette={metrics['silhouette_score']:.4f}, "
@@ -356,12 +513,13 @@ class RuleBasedOrchestrator:
                 print(f"FAILED ({e})")
                 all_metrics[algo] = {"valid": False}
 
-        # Step 4: Score & decide
-        print("\n[4/4] Computing weighted scores...")
+        # Step 5: Score, rank, and report pseudo-label metrics
+        print("\n[5/5] Scoring and final evaluation...")
+
         scores = self._score_algorithms(all_metrics)
         sorted_algos = sorted(scores.items(), key=lambda x: x[1], reverse=True)
 
-        print("\n  Algorithm ranking:")
+        print("\n  Clustering-score ranking (algorithm selection criterion):")
         for rank, (algo, score) in enumerate(sorted_algos, 1):
             marker = " ← BEST" if rank == 1 else ""
             print(f"    {rank}. {algo:25s}  score={score:.4f}{marker}")
@@ -370,7 +528,33 @@ class RuleBasedOrchestrator:
         best_score = sorted_algos[0][1]
         best_metrics = all_metrics.get(best_algo, {})
 
-        print(f"\n  Best algorithm: {best_algo} (score={best_score:.4f})")
+        print("\n  Pseudo-label evaluation — auto-detected events")
+        print("  (|temp_diff| > 0.5°C  OR  |hum_diff| > 2.0%,  ±5-row window):")
+        for algo, _ in sorted_algos:
+            m = all_metrics.get(algo, {})
+            if m.get("valid", False):
+                pl = m.get("pseudo_label_auto", {})
+                print(
+                    f"    {algo:25s}  "
+                    f"precision={pl.get('precision', 0):.3f}  "
+                    f"recall={pl.get('recall', 0):.3f}  "
+                    f"F1={pl.get('f1', 0):.3f}"
+                )
+
+        print("\n  Pseudo-label evaluation — manual intervals (5 hardcoded ranges):")
+        for algo, _ in sorted_algos:
+            m = all_metrics.get(algo, {})
+            if m.get("valid", False):
+                pl = m.get("pseudo_label_manual", {})
+                print(
+                    f"    {algo:25s}  "
+                    f"precision={pl.get('precision', 0):.3f}  "
+                    f"recall={pl.get('recall', 0):.3f}  "
+                    f"F1={pl.get('f1', 0):.3f}"
+                )
+        print("  (NOTE: All pseudo-labels are heuristic estimates, not ground truth.)")
+
+        print(f"\n  Best algorithm: {best_algo} (clustering score={best_score:.4f})")
 
         return {
             "orchestrator": "rule-based",
@@ -382,6 +566,13 @@ class RuleBasedOrchestrator:
             "candidates": candidates,
             "exclusion_reasons": reasons,
             "best_metrics": best_metrics,
+            "all_predictions": {algo: preds.tolist() for algo, preds in all_preds.items()},
+            "ts_features_added": ts_features,
+            "pseudo_label_info": {
+                "auto_n_flagged": n_auto,
+                "manual_n_flagged": n_manual,
+                "manual_intervals": MANUAL_PSEUDO_LABEL_INTERVALS,
+            },
         }
 
 
@@ -427,13 +618,15 @@ Suggested workflow:
 Be concise. The goal is to find the algorithm that best separates anomalies from normal data for THIS specific dataset."""
 
     def __init__(self, df: pd.DataFrame, features: list[str], contamination: float = CONTAMINATION):
-        api_key = os.environ.get("GROQ_API_KEY", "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")
+        api_key = os.environ.get("GROQ_API_KEY", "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")
         self._client = Groq(api_key=api_key)
-        self._df = df
-        self._features = features
+        # Add time-series features before scaling
+        df_ts, ts_features = add_timeseries_features(df)
+        self._df = df_ts
+        self._features = features + ts_features
         self._contamination = contamination
         self._scaler = StandardScaler()
-        self._X_scaled = self._scaler.fit_transform(df[features].values)
+        self._X_scaled = self._scaler.fit_transform(self._df[self._features].values)
         self._profiler = DataProfiler()
         self._runner = AlgorithmRunner()
         self._evaluator = Evaluator()
